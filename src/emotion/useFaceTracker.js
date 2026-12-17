@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DrawingUtils, FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+import { ExpressionEngine } from './classifier.js';
+
+// `latest` is a ref updated every frame: read it from your 3D render loop.
+// `snapshot` is React state throttled to ~10fps: use it for UI.
+export function useFaceTracker() {
+  const videoRef = useRef(null);
+  const engine = useRef(new ExpressionEngine()).current;
+  const latest = useRef({ state: 'noFace', scores: {}, meter: 0 });
+  const landmarker = useRef(null);
+  const raf = useRef(0);
+  const stream = useRef(null);
+  const canvasRef = useRef(null);
+  const drawer = useRef(null);
+  const showMeshRef = useRef(true);
+  const [showMesh, setShowMesh] = useState(true);
+  const toggleMesh = useCallback((on) => { showMeshRef.current = on; setShowMesh(on); }, []);
+
+  const [status, setStatus] = useState('idle'); // idle | loading | running | error
+  const [error, setError] = useState('');
+  const [snapshot, setSnapshot] = useState({ state: 'noFace', scores: {}, meter: 0, fps: 0 });
+
+  const stop = useCallback(() => {
+    cancelAnimationFrame(raf.current);
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+  }, []);
+
+  useEffect(() => () => { stop(); landmarker.current?.close(); }, [stop]);
+
+  const start = useCallback(async () => {
+    setStatus('loading');
+    setError('');
+    try {
+      if (!landmarker.current) {
+        const fileset = await FilesetResolver.forVisionTasks('/wasm');
+        const make = (delegate) =>
+          FaceLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: '/models/face_landmarker.task', delegate },
+            runningMode: 'VIDEO',
+            numFaces: 1,
+            outputFaceBlendshapes: true,
+          });
+        try { landmarker.current = await make('GPU'); }
+        catch { landmarker.current = await make('CPU'); }
+      }
+
+      stream.current = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480, facingMode: 'user' },
+        audio: false,
+      });
+      const video = videoRef.current;
+      video.srcObject = stream.current;
+      await video.play();
+
+      setStatus('running');
+      let lastTime = -1, lastUi = 0, frames = 0, fpsStart = performance.now(), fps = 0;
+
+      const loop = () => {
+        const v = videoRef.current;
+        if (v && v.readyState >= 2 && v.currentTime !== lastTime) {
+          lastTime = v.currentTime;
+          const now = performance.now();
+          const res = landmarker.current.detectForVideo(v, now);
+          const cats = res.faceBlendshapes?.[0]?.categories;
+          const blend = cats ? Object.fromEntries(cats.map((c) => [c.categoryName, c.score])) : null;
+          const out = engine.update(blend, now);
+          latest.current = out;
+
+          const c = canvasRef.current;
+          if (c) {
+            if (c.width !== v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; drawer.current = null; }
+            const ctx = c.getContext('2d');
+            ctx.clearRect(0, 0, c.width, c.height);
+            const lm = res.faceLandmarks?.[0];
+            if (lm && showMeshRef.current) {
+              drawer.current ||= new DrawingUtils(ctx);
+              const d = drawer.current;
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_TESSELATION, { color: '#ffffff40', lineWidth: 0.5 });
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, { color: '#efe9de', lineWidth: 2 });
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, { color: '#58c7bd', lineWidth: 2 });
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, { color: '#58c7bd', lineWidth: 2 });
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW, { color: '#d9b36b', lineWidth: 2 });
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW, { color: '#d9b36b', lineWidth: 2 });
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LIPS, { color: '#e0795f', lineWidth: 2 });
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS, { color: '#58c7bd', lineWidth: 2 });
+              d.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS, { color: '#58c7bd', lineWidth: 2 });
+            }
+          }
+
+          frames++;
+          if (now - fpsStart >= 1000) { fps = frames; frames = 0; fpsStart = now; }
+          if (now - lastUi > 100) { lastUi = now; setSnapshot({ ...out, fps }); }
+        }
+        raf.current = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch (err) {
+      stop();
+      setStatus('error');
+      setError(
+        err.name === 'NotAllowedError'
+          ? 'Camera permission was denied. Allow it in your browser, or use the manual mood toggle.'
+          : `Could not start: ${err.message}. Did \`npm run setup\` finish downloading the model?`
+      );
+    }
+  }, [engine, stop]);
+
+  const calibrate = useCallback(() => engine.startCalibration(performance.now()), [engine]);
+
+  return { videoRef, canvasRef, showMesh, toggleMesh, status, error, snapshot, latest, start, stop, calibrate };
+}
