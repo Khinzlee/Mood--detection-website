@@ -27,7 +27,7 @@ function Dust() {
 
 function Scene({ latest, ctl }) {
   return (
-    <Canvas className="scene" camera={{ position: [0, 0.4, 7.5], fov: 45 }} dpr={[1, 2]}>
+    <Canvas className="scene" camera={{ position: [0, 0.4, 7.5], fov: 45 }} dpr={[1, innerWidth < 700 ? 1.5 : 2]} gl={{ powerPreference: 'high-performance' }}>
       <color attach="background" args={['#12102a']} />
       <fog attach="fog" args={['#12102a', 12, 28]} />
       <ambientLight intensity={1.1} />

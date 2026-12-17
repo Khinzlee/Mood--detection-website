@@ -1,20 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useFaceTracker } from './emotion/useFaceTracker.js';
 import { LINES, stateToMood } from './emotion/mood.js';
 import Scene from './scene/Scene.jsx';
+const Landing = lazy(() => import('./landing/Landing.jsx'));
 
-const STAGE_MOOD = { intro: 'idle', calibrate: 'curious', open: 'cheering' };
+const STAGE_MOOD = { intro: 'idle', calibrate: 'curious' };
 
 export default function App() {
   const t = useFaceTracker();
-  const { videoRef, canvasRef, status, error, snapshot, latest, start, calibrate } = t;
+  const { videoRef, canvasRef, status, error, snapshot, latest, start, stop, calibrate } = t;
   const [stage, setStage] = useState('intro'); // intro | calibrate | gate | open
   const [unlocked, setUnlocked] = useState(false);
+  const [manual, setManual] = useState(null); // manual mood override (also the no-camera fallback)
+  const [camOn, setCamOn] = useState(true);
   const calStarted = useRef(false);
 
   // read by the 3D scene every frame, without re-rendering React
   const ctl = useRef({ override: null, open: false }).current;
-  ctl.override = STAGE_MOOD[stage] || null;
+  ctl.override = stage === 'open' ? (manual ? stateToMood(manual) : null) : STAGE_MOOD[stage] || null;
   ctl.open = unlocked || stage === 'open';
 
   useEffect(() => {
@@ -42,20 +45,36 @@ export default function App() {
     return () => clearTimeout(id);
   }, [unlocked]);
 
+  const cameraOff = () => {
+    stop();
+    latest.current = { ...latest.current, state: 'noFace', meter: 0 };
+    setCamOn(false);
+  };
+  const moodState = manual || (camOn ? snapshot.state : 'noFace');
+
   const mood = ctl.override || stateToMood(snapshot.state);
   const lines = LINES[mood];
   const line = lines[Math.floor(Date.now() / 7000) % lines.length];
   const pct = Math.round((snapshot.meter || 0) * 100);
 
   return (
-    <div className="app">
-      <Scene latest={latest} ctl={ctl} />
-
-      <div className={`thumb ${status === 'running' && stage !== 'open' ? 'on' : ''}`}>
+    <>
+      <div className={`thumb ${status === 'running' && camOn ? 'on' : ''}`}>
         <video ref={videoRef} playsInline muted />
         <canvas ref={canvasRef} className="mesh" />
         <small>Camera on. Nothing is recorded or uploaded.</small>
       </div>
+
+      {stage === 'open' && (
+        <Suspense fallback={<div className="bubble">Loading…</div>}>
+        <Landing latest={latest} ctl={ctl} moodState={moodState} manual={manual} setManual={setManual}
+          camOn={camOn && status === 'running'} onCameraOff={cameraOff} />
+        </Suspense>
+      )}
+
+      {stage !== 'open' && (
+    <div className="app">
+      <Scene latest={latest} ctl={ctl} />
 
       {stage === 'intro' && (
         <section className="card hero">
@@ -93,13 +112,8 @@ export default function App() {
         </>
       )}
 
-      {stage === 'open' && (
-        <section className="card hero">
-          <h1>Gate cleared.</h1>
-          <p>The PULSE landing page goes here (next step). The scene keeps reacting once it's built.</p>
-          <button className="ghost" onClick={() => location.reload()}>Replay the gate</button>
-        </section>
-      )}
     </div>
+      )}
+    </>
   );
 }

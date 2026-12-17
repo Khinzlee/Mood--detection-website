@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DrawingUtils, FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import { ExpressionEngine } from './classifier.js';
 
 // `latest` is a ref updated every frame: read it from your 3D render loop.
@@ -9,6 +8,7 @@ export function useFaceTracker() {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const drawer = useRef(null);
+  const mp = useRef(null); // MediaPipe module, loaded on demand (keeps first load small)
   const showMeshRef = useRef(false);
   const engine = useRef(new ExpressionEngine()).current;
   const latest = useRef({ state: 'noFace', scores: {}, meter: 0, head: { x: 0, y: 0 } });
@@ -35,7 +35,10 @@ export function useFaceTracker() {
     setStatus('loading');
     setError('');
     try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('The camera needs HTTPS (or localhost)');
       if (!landmarker.current) {
+        mp.current = await import('@mediapipe/tasks-vision');
+        const { FaceLandmarker, FilesetResolver } = mp.current;
         const fileset = await FilesetResolver.forVisionTasks('/wasm');
         const make = (delegate) =>
           FaceLandmarker.createFromOptions(fileset, {
@@ -49,7 +52,9 @@ export function useFaceTracker() {
       }
 
       stream.current = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480, facingMode: 'user' },
+        video: innerWidth < 700
+          ? { width: { ideal: 480 }, height: { ideal: 360 }, facingMode: 'user' }
+          : { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
         audio: false,
       });
       const video = videoRef.current;
@@ -57,13 +62,15 @@ export function useFaceTracker() {
       await video.play();
 
       setStatus('running');
-      let lastTime = -1, lastUi = 0, frames = 0, fpsStart = performance.now(), fps = 0;
+      let lastTime = -1, lastRun = 0, lastUi = 0, frames = 0, fpsStart = performance.now(), fps = 0;
 
       const loop = () => {
         const v = videoRef.current;
-        if (v && v.readyState >= 2 && v.currentTime !== lastTime) {
+        const now = performance.now();
+        // skip while the tab is hidden; cap detection at ~30 fps to save battery
+        if (!document.hidden && v && v.readyState >= 2 && v.currentTime !== lastTime && now - lastRun >= 33) {
           lastTime = v.currentTime;
-          const now = performance.now();
+          lastRun = now;
           const res = landmarker.current.detectForVideo(v, now);
           const cats = res.faceBlendshapes?.[0]?.categories;
           const blend = cats ? Object.fromEntries(cats.map((c) => [c.categoryName, c.score])) : null;
@@ -75,6 +82,7 @@ export function useFaceTracker() {
           const head = nose ? { x: (0.5 - nose.x) * 2, y: (0.5 - nose.y) * 2 } : prev;
           latest.current = { ...out, head };
 
+          const { DrawingUtils, FaceLandmarker } = mp.current;
           const c = canvasRef.current;
           if (c) {
             if (c.width !== v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; drawer.current = null; }

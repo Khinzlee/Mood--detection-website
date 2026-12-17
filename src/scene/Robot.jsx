@@ -14,7 +14,7 @@ const MOODS = {
 };
 const NUM = ['ey', 'ex', 'aL', 'aR', 'bounce', 'spd', 'tilt', 'shake', 'mouth', 'spin', 'foot', 'wag'];
 
-function Dumbbell({ y = -1.15 }) {
+export function Dumbbell({ y = -1.15 }) {
   return (
     <group position={[0, y, 0]}>
       <mesh rotation={[0, 0, Math.PI / 2]}>
