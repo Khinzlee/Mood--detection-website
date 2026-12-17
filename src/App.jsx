@@ -1,74 +1,105 @@
+import { useEffect, useRef, useState } from 'react';
 import { useFaceTracker } from './emotion/useFaceTracker.js';
+import { LINES, stateToMood } from './emotion/mood.js';
+import Scene from './scene/Scene.jsx';
 
-const LABEL = {
-  noFace: 'No face found',
-  neutral: 'Neutral',
-  smiling: 'Smiling',
-  sad: 'Looks sad',
-  surprised: 'Surprised',
-  frowning: 'Frowning',
-  confused: 'Confused',
-};
-
-function Bar({ name, value }) {
-  return (
-    <div className="bar">
-      <span>{name}</span>
-      <div className="track"><i style={{ width: `${Math.round(value * 100)}%` }} /></div>
-      <b>{Math.round(value * 100)}</b>
-    </div>
-  );
-}
+const STAGE_MOOD = { intro: 'idle', calibrate: 'curious', open: 'cheering' };
 
 export default function App() {
-  const { videoRef, canvasRef, showMesh, toggleMesh, status, error, snapshot, start, calibrate } = useFaceTracker();
-  const running = status === 'running';
-  const { state, scores, meter, fps, calibrating, calibrated } = snapshot;
+  const t = useFaceTracker();
+  const { videoRef, canvasRef, status, error, snapshot, latest, start, calibrate } = t;
+  const [stage, setStage] = useState('intro'); // intro | calibrate | gate | open
+  const [unlocked, setUnlocked] = useState(false);
+  const calStarted = useRef(false);
+
+  // read by the 3D scene every frame, without re-rendering React
+  const ctl = useRef({ override: null, open: false }).current;
+  ctl.override = STAGE_MOOD[stage] || null;
+  ctl.open = unlocked || stage === 'open';
+
+  useEffect(() => {
+    if (status === 'running' && stage === 'intro') setStage('calibrate');
+  }, [status, stage]);
+
+  useEffect(() => {
+    if (stage !== 'calibrate') return;
+    if (!calStarted.current) { calStarted.current = true; calibrate(); }
+    const id = setTimeout(() => setStage((s) => (s === 'calibrate' ? 'gate' : s)), 9000);
+    return () => clearTimeout(id);
+  }, [stage, calibrate]);
+
+  useEffect(() => {
+    if (stage === 'calibrate' && snapshot.calibrated) setStage('gate');
+  }, [stage, snapshot.calibrated]);
+
+  useEffect(() => {
+    if (stage === 'gate' && snapshot.meter >= 1) setUnlocked(true);
+  }, [stage, snapshot.meter]);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    const id = setTimeout(() => setStage('open'), 1400);
+    return () => clearTimeout(id);
+  }, [unlocked]);
+
+  const mood = ctl.override || stateToMood(snapshot.state);
+  const lines = LINES[mood];
+  const line = lines[Math.floor(Date.now() / 7000) % lines.length];
+  const pct = Math.round((snapshot.meter || 0) * 100);
 
   return (
-    <main>
-      <h1>MoodFit expression engine</h1>
-      <p className="sub">
-        Step 1: the detector. Everything runs in your browser. Video is never recorded or uploaded.
-      </p>
+    <div className="app">
+      <Scene latest={latest} ctl={ctl} />
 
-      {!running && (
-        <section className="card">
+      <div className={`thumb ${status === 'running' && stage !== 'open' ? 'on' : ''}`}>
+        <video ref={videoRef} playsInline muted />
+        <canvas ref={canvasRef} className="mesh" />
+        <small>Camera on. Nothing is recorded or uploaded.</small>
+      </div>
+
+      {stage === 'intro' && (
+        <section className="card hero">
+          <h1>PULSE</h1>
           <p>
-            Turn on your camera so the page can read your expression (smile, frown, surprise).
-            You can stop any time.
+            Our gatekeeper wants one thing before you train: a smile. Turn on your camera and the
+            page reads your expression, right in your browser.
           </p>
-          <button onClick={start} disabled={status === 'loading'}>
-            {status === 'loading' ? 'Loading model…' : 'Enable camera'}
-          </button>
+          <div className="row">
+            <button onClick={start} disabled={status === 'loading'}>
+              {status === 'loading' ? 'Loading model…' : 'Enable camera and enter'}
+            </button>
+            <button className="ghost" onClick={() => setStage('open')}>Skip the camera</button>
+          </div>
           {status === 'error' && <p className="err">{error}</p>}
         </section>
       )}
 
-      <section className="stage" hidden={!running}>
-        <div className="cam">
-          <video ref={videoRef} playsInline muted />
-          <canvas ref={canvasRef} className="mesh" />
-          <div className={`pill ${state}`}>{LABEL[state]}</div>
+      {stage === 'calibrate' && (
+        <div className="bubble">
+          {snapshot.state === 'noFace'
+            ? 'Step in front of the camera so I can see you.'
+            : 'Relax your face for two seconds.'}
         </div>
+      )}
 
-        <div className="panel">
-          <Bar name="Smiling" value={scores.smiling || 0} />
-          <Bar name="Looks sad" value={scores.sad || 0} />
-          <Bar name="Frowning" value={scores.frowning || 0} />
-          <Bar name="Surprised" value={scores.surprised || 0} />
-          <Bar name="Confused" value={scores.confused || 0} />
-          <Bar name="Smile meter" value={meter} />
-          <p className="meta">{fps} fps · {calibrated ? 'calibrated' : 'not calibrated'}</p>
-          <label className="meta">
-            <input type="checkbox" checked={showMesh} onChange={(e) => toggleMesh(e.target.checked)} /> Show face mesh
-          </label>
-          <button onClick={calibrate} disabled={calibrating}>
-            {calibrating ? 'Hold a relaxed face…' : 'Calibrate neutral face'}
-          </button>
-          {meter >= 1 && <p className="ok">Smile meter full: the gate would open now.</p>}
-        </div>
-      </section>
-    </main>
+      {stage === 'gate' && (
+        <>
+          <div className="bubble">{unlocked ? 'Nice smile. Come on in!' : line}</div>
+          <div className="meter" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100">
+            <span>Smile to unlock</span>
+            <div className="track"><i style={{ width: `${pct}%` }} /></div>
+          </div>
+          <button className="ghost skip" onClick={() => setStage('open')}>Skip the gate</button>
+        </>
+      )}
+
+      {stage === 'open' && (
+        <section className="card hero">
+          <h1>Gate cleared.</h1>
+          <p>The PULSE landing page goes here (next step). The scene keeps reacting once it's built.</p>
+          <button className="ghost" onClick={() => location.reload()}>Replay the gate</button>
+        </section>
+      )}
+    </div>
   );
 }

@@ -29,6 +29,14 @@ check('frown + inner brows -> sad', r.out.state === 'sad');
 r = run(e, face({ jawOpen: 0.8, eyeWideLeft: 0.7, eyeWideRight: 0.7, browInnerUp: 0.6 }), 1200, r.t);
 check('jaw open + wide eyes -> surprised', r.out.state === 'surprised');
 
+r = run(e, face({ browDownLeft: 0.7, browDownRight: 0.7, noseSneerLeft: 0.3, noseSneerRight: 0.3 }), 1200, r.t);
+check('brow furrow -> frowning', r.out.state === 'frowning');
+r = run(e, face({ browDownLeft: 0.6, browOuterUpRight: 0.6, browInnerUp: 0.3, mouthLeft: 0.3 }), 1200, r.t);
+check('uneven brows -> confused', r.out.state === 'confused');
+
+r = run(e, face({ mouthFrownLeft: 0.5, mouthFrownRight: 0.5, browInnerUp: 0.5, browDownLeft: 0.5, browOuterUpRight: 0.5 }), 1200, r.t);
+check('priority: sad beats confused when both present', r.out.state === 'sad');
+
 // baseline: a resting frown should not read as sad after calibration
 const e2 = new ExpressionEngine();
 const rest = face({ mouthFrownLeft: 0.4, mouthFrownRight: 0.4 });

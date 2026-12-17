@@ -16,6 +16,7 @@ export const CONFIG = {
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const avg = (m, a, b) => ((m[a] || 0) + (m[b] || 0)) / 2;
 
+// Priority states always win over secondary ones when they are active.
 export const PRIORITY = ['smiling', 'sad', 'frowning'];
 export const SECONDARY = ['surprised', 'confused'];
 
@@ -29,6 +30,7 @@ export function extractFeatures(m) {
     jaw: m.jawOpen || 0,
     eyeWide: avg(m, 'eyeWideLeft', 'eyeWideRight'),
     press: avg(m, 'mouthPressLeft', 'mouthPressRight'),
+    // both brows must be down (min), so one lowered brow reads as confusion, not a frown
     browDown: Math.min(m.browDownLeft || 0, m.browDownRight || 0),
     browAsym:
       Math.abs((m.browDownLeft || 0) - (m.browDownRight || 0)) +
@@ -74,8 +76,6 @@ export class ExpressionEngine {
     this.cal = { end: now + this.cfg.calibrationMs, sum: {}, n: 0 };
   }
 
-  // Strongest eligible expression wins. The current state only needs to stay
-  // above its (lower) exit threshold; a new one must beat its enter threshold.
   _pick(list, scores) {
     const { enter, exit } = this.cfg;
     let best = null, bestScore = 0;
@@ -86,6 +86,8 @@ export class ExpressionEngine {
     return best;
   }
 
+  // Priority states (smiling, sad, frowning) are checked first; surprised and
+  // confused only count when none of them is active.
   _decide(scores) {
     return this._pick(PRIORITY, scores) ?? this._pick(SECONDARY, scores) ?? 'neutral';
   }
