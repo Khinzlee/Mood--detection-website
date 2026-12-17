@@ -16,6 +16,8 @@ export default function Landing({ latest, ctl, moodState, manual, setManual, cam
   const lastToast = useRef(0);
   const [msg, setMsg] = useState('');
   const email = useRef();
+  const hp = useRef();
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     scrollTo(0, 0);
@@ -43,10 +45,27 @@ export default function Landing({ latest, ctl, moodState, manual, setManual, cam
     const m = document.documentElement.scrollHeight - innerHeight;
     scrollTo({ top: (m * i) / 3, behavior: 'smooth' });
   };
-  const join = () => {
-    setMsg(/^\S+@\S+\.\S+$/.test(email.current.value.trim())
-      ? 'You are on the list. We will email you before launch.'
-      : 'Enter a valid email address to join.');
+  const join = async () => {
+    const v = email.current.value.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(v) || v.length > 254) return setMsg('Enter a valid email address to join.');
+    if (hp.current.value) return; // honeypot: bots fill hidden fields
+    const url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+    if (!url || !key) return setMsg('You are on the list. (Demo mode: nothing was saved.)');
+    setBusy(true);
+    try {
+      const res = await fetch(`${url}/rest/v1/waitlist`, {
+        method: 'POST',
+        headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ email: v, source: 'landing' }),
+      });
+      if (res.ok) setMsg('You are on the list. We will email you before launch.');
+      else if (res.status === 409) setMsg('That email is already on the list.');
+      else throw new Error(String(res.status));
+    } catch {
+      setMsg('Something went wrong. Please try again in a moment.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const panel = (i, right, children) => (
@@ -83,10 +102,11 @@ export default function Landing({ latest, ctl, moodState, manual, setManual, cam
       </>)}
       {panel(3, true, <>
         <h2>Your first week is free.</h2>
-        <p>Leave your email and we will hold a spot. No payment today.</p>
+        <p>Leave your email and we will hold a spot. No payment today. We only use it to tell you when PULSE launches.</p>
         <div className="row">
           <input ref={email} type="email" placeholder="you@example.com" aria-label="Email address" />
-          <button onClick={join}>Join the waitlist</button>
+          <input ref={hp} className="hp" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" />
+          <button onClick={join} disabled={busy}>{busy ? 'Joining…' : 'Join the waitlist'}</button>
         </div>
         <p className="ok" role="status">{msg}</p>
       </>)}

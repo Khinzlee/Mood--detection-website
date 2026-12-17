@@ -64,3 +64,5 @@ main.debug { max-width: 56rem; margin: 0 auto; padding: 2rem 1.2rem; overflow: a
 .chips button.on { background: #d9b36b; color: #12102a; border-color: #d9b36b; }
 @media (max-width: 700px) { .lpanel, .lpanel.right { left: 5vw; right: 5vw; top: 12vh; transform: translateY(10px); } .lpanel.on { transform: none; } .ldots { right: 1.2vw; } .hud { left: 1rem; right: 1rem; bottom: auto; top: calc(3rem + env(safe-area-inset-top, 0px)); align-items: flex-start; } .chips { justify-content: flex-start; } .thumb { bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px)); } }
 @media (prefers-reduced-motion: reduce) { .lpanel { transition: none; } }
+
+.hp { position: absolute !important; left: -9999px; width: 1px; height: 1px; opacity: 0; }

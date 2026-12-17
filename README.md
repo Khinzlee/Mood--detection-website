@@ -18,3 +18,8 @@ Tuning lives in `src/emotion/classifier.js` (CONFIG). Robot poses live in `src/s
 2. Vercel runs `npm install`, which downloads the face model and copies the wasm, then `npm run build`.
    The build stops with a clear message if either file is missing.
 3. `vercel.json` sets long cache headers for `/models` and `/wasm` and allows the camera for your own origin.
+
+## Waitlist (Supabase)
+1. Run `supabase.sql` in the Supabase SQL editor.
+2. Copy `.env.example` to `.env` and fill in your project URL and anon key (same two variables in Vercel).
+3. Without these variables the form runs in demo mode and saves nothing.
